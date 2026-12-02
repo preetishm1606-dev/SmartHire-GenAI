@@ -117,3 +117,6 @@ RESUME:
         "Please check your API quota and try again.\n"
         + "\n".join(errors)
     )
+
+    # Backward compatibility for other project modules
+client = get_gemini_client()
