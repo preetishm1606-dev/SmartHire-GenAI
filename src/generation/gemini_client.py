@@ -1,5 +1,4 @@
 import os
-import time
 import streamlit as st
 
 from dotenv import load_dotenv
@@ -21,7 +20,7 @@ def get_gemini_client():
     if not api_key:
         raise ValueError(
             "GEMINI_API_KEY is missing. "
-            "Please configure it in Streamlit Secrets."
+            "Configure it in Streamlit Secrets."
         )
 
     return genai.Client(api_key=api_key)
@@ -53,61 +52,68 @@ Use these headings:
 ## 7. Strengths
 ## 8. Areas for Improvement
 
-Give clear, structured and professional answers.
+Give clear and professional answers.
 
 RESUME:
 {resume_text}
 """
 
-    # Primary model followed by fallback model
+    # Primary model and backup model
     models = [
         "gemini-3.8-flash",
-        "gemini-3.6-flash"
+        "gemini-3.5-flash-lite"
     ]
 
-    last_error = None
+    errors = []
 
     for model in models:
 
-        for attempt in range(2):
+        try:
 
-            try:
+            response = client.models.generate_content(
+                model=model,
+                contents=prompt
+            )
 
-                response = client.models.generate_content(
-                    model=model,
-                    contents=prompt
+            if response and response.text:
+                return response.text
+
+            errors.append(
+                f"{model}: Empty response"
+            )
+
+        except Exception as e:
+
+            errors.append(
+                f"{model}: {str(e)}"
+            )
+
+            error_code = getattr(e, "code", None)
+
+            error_text = str(e).lower()
+
+            # Try backup model for quota or temporary server errors
+            if (
+                error_code in [429, 500, 502, 503, 504]
+                or any(
+                    code in error_text
+                    for code in [
+                        "429",
+                        "500",
+                        "502",
+                        "503",
+                        "504"
+                    ]
                 )
+            ):
+                continue
 
-                if response and response.text:
-                    return response.text
-
-                raise RuntimeError(
-                    "Gemini returned an empty response."
-                )
-
-            except Exception as e:
-
-                last_error = e
-
-                error_code = getattr(e, "code", None)
-
-                temporary_error = (
-                    error_code in [429, 500, 502, 503, 504]
-                    or any(
-                        str(code) in str(e)
-                        for code in [429, 500, 502, 503, 504]
-                    )
-                )
-
-                if not temporary_error:
-                    raise
-
-                # Wait before retrying
-                if attempt == 0:
-                    time.sleep(3)
+            raise RuntimeError(
+                f"Gemini API error: {str(e)}"
+            ) from e
 
     raise RuntimeError(
-        "Gemini models are temporarily unavailable. "
-        "Please try again in a few minutes. "
-        f"Last error: {last_error}"
+        "Both Gemini models failed. "
+        "Please check your API quota and try again.\n"
+        + "\n".join(errors)
     )
